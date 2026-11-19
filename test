@@ -15,7 +15,7 @@ public class CustomProperties implements PropertiesCustomer {
 
     private CamelContext context;
     private Document document;
-    private GwLogger logger;
+    private GwLogger logger = null;
 
     private String PROJECT_ID = "gw.connect.smartcomm.%s.project.id";
     private String TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.template.selector.id";
@@ -25,7 +25,9 @@ public class CustomProperties implements PropertiesCustomer {
     public CustomProperties(CamelContext context, Document document) {
         this.context = context;
         this.document = document;
-        this.logger = (context != null) ? GwLoggerFactory.getLogger(context) : null;
+        if (context != null) {
+            this.logger = GwLoggerFactory.getLogger(context);
+        }
     }
 
     @Override
@@ -43,18 +45,26 @@ public class CustomProperties implements PropertiesCustomer {
     public Optional<String> getTemplateSelector(SuiteApplication suiteApplication) {
         String appCode = suiteApplication.getCode().toLowerCase();
         String lob = getDocumentLob();
+        String docContext = buildDocLogContext(lob);
 
         // Segregate Signature Property to its dedicated Template Selector ID (691494790)
         if (SuiteApplication.POLICY_CENTER.equals(suiteApplication)
                 && StringUtils.containsIgnoreCase(lob, CommonConstants.LOB_SIGNATURE_PROPERTY)) {
             String splPropKey = String.format(SPL_TEMPLATE_SELECTOR, appCode);
             Optional<String> splSelector = context.getPropertiesComponent().resolveProperty(splPropKey);
-            if (logger != null) {
-                logger.info("CustomProperties :: LOB='" + lob + "' -> key=" + splPropKey
-                        + ", selectorId=" + splSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
-            }
+
             if (splSelector.isPresent() && StringUtils.isNotBlank(splSelector.get())) {
+                if (logger != null) {
+                    logger.info("In CustomProperties: " + docContext
+                            + ", PropertyKey: " + splPropKey
+                            + ", TemplateSelectorId: " + splSelector.get(), "CUSTOM_PROPERTIES");
+                }
                 return splSelector;
+            } else if (logger != null) {
+                logger.error("In CustomProperties: " + docContext
+                        + ", PropertyKey: " + splPropKey
+                        + " not found or blank in Helios/route.properties. Falling back to default selector.",
+                        "SPL_SELECTOR_NOT_FOUND", null);
             }
         }
 
@@ -62,8 +72,9 @@ public class CustomProperties implements PropertiesCustomer {
         String propKey = String.format(TEMPLATE_SELECTOR, appCode);
         Optional<String> defaultSelector = context.getPropertiesComponent().resolveProperty(propKey);
         if (logger != null) {
-            logger.info("CustomProperties :: LOB='" + lob + "' -> default key=" + propKey
-                    + ", selectorId=" + defaultSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
+            logger.info("In CustomProperties: " + docContext
+                    + ", PropertyKey: " + propKey
+                    + ", TemplateSelectorId: " + defaultSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
         }
         return defaultSelector;
     }
@@ -80,5 +91,15 @@ public class CustomProperties implements PropertiesCustomer {
         }
         Object lobVal = document.getAdditionalMetadataProperties().get(CommonConstants.LOB);
         return lobVal != null ? String.valueOf(lobVal).trim() : "";
+    }
+
+    private String buildDocLogContext(String lob) {
+        String policyNum = (document != null) ? document.getPolicyNumber() : null;
+        String jobNum = (document != null) ? document.getJobNumber() : null;
+        String docId = (document != null) ? document.getDocumentIdentifier() : null;
+        return "For Policy:: " + policyNum
+                + ", JobNumber: " + jobNum
+                + ", DocumentIdentifier: " + docId
+                + ", LOB: " + lob;
     }
 }
