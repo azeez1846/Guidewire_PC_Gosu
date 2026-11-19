@@ -1,83 +1,84 @@
-SELECT
-    d.id AS pcDocumentId,
-    d.publicid AS publicId,
-    COALESCE(d.docuid, d.documentidentifier, d.publicid) AS documentId,
-    d.docuid AS docUID,
-    d.documentidentifier AS documentIdentifier,
-    pp.policynumber AS policyNumber,
-    bu.name AS OBU,
-    COALESCE(acctholder.contactname, j.primaryinsuredname) AS accountName,
-    a.accountnumber AS accountNumber,
-    dt.name AS docType,
-    COALESCE(d.datecreated, d.createtime) AS createDate,
-    d.datemodified AS modifyDate,
-    COALESCE(d.updatetime, d.datemodified, d.createtime) AS updateDate,
-    p.productcode AS lineOfBusiness,
-    pp.periodstart AS inceptionDate,
-    COALESCE(pp.editeffectivedate, pp.periodstart) AS effectiveDate,
-    pp.periodend AS expirationDate,
-    CASE
-        WHEN d.jobid IS NOT NULL
-        OR d.policyperiodid IS NOT NULL THEN 'Transaction Level'
-        WHEN d.policyid IS NOT NULL THEN 'Policy Level'
-        WHEN d.accountid IS NOT NULL THEN 'Account Level'
-        ELSE 'Unlinked'
-    END AS documentLevel,
-    CASE
-        WHEN d.jobid IS NOT NULL THEN COALESCE(jt.name, 'Transaction') || ' : ' || COALESCE(j.jobnumber, '')
-        WHEN d.policyperiodid IS NOT NULL THEN 'PolicyPeriod : ' || COALESCE(pp.policynumber, '')
-        WHEN d.policyid IS NOT NULL THEN 'Policy : ' || COALESCE(pp.policynumber, '')
-        WHEN d.accountid IS NOT NULL THEN 'Account : ' || COALESCE(a.accountnumber, '')
-        ELSE NULL
-    END AS relatedTo
-FROM
-    pc10_replication.pc_document d
-    LEFT JOIN pc10_replication.pctl_documenttype dt ON dt.id = d.type
-    LEFT JOIN pc10_replication.pc_job j ON j.id = d.jobid
-    AND j.retired = 0
-    LEFT JOIN pc10_replication.pctl_job jt ON jt.id = j.subtype
-    LEFT JOIN (
-        SELECT
-            jpp.ownerid AS ownerid,
-            jpp.foreignentityid AS foreignentityid,
-            ROW_NUMBER() OVER (
-                PARTITION BY
-                    jpp.ownerid
-                ORDER BY
-                    jpp.foreignentityid DESC
-            ) AS rn
-        FROM
-            pc10_replication.pc_jobpolicyperiod jpp
-    ) jpp ON jpp.ownerid = j.id
-    AND jpp.rn = 1
-    LEFT JOIN pc10_replication.pc_policyperiod pp ON pp.id = COALESCE(d.policyperiodid, jpp.foreignentityid)
-    AND pp.retired = 0
-    LEFT JOIN pc10_replication.pctl_businessunit_ext bu ON bu.id = pp.businessunit_ext
-    LEFT JOIN pc10_replication.pc_policy p ON p.id = COALESCE(d.policyid, pp.policyid)
-    AND p.retired = 0
-    LEFT JOIN pc10_replication.pc_account a ON a.id = COALESCE(d.accountid, p.accountid)
-    AND a.retired = 0
-    LEFT JOIN (
-        SELECT
-            ahe.ownerid AS ownerid,
-            COALESCE(
-                c.namedenorm,
-                c.name,
-                CONCAT(c.firstname, ' ', c.lastname)
-            ) AS contactname,
-            c.firstname AS firstname,
-            c.lastname AS lastname,
-            ROW_NUMBER() OVER (
-                PARTITION BY
-                    ahe.ownerid
-                ORDER BY
-                    ahe.id DESC
-            ) AS rn
-        FROM
-            pc10_replication.pc_acctholderedge ahe
-            JOIN pc10_replication.pc_contact c ON c.id = ahe.foreignentityid
-            AND c.retired = 0
-    ) acctholder ON acctholder.ownerid = a.id
-    AND acctholder.rn = 1
-WHERE
-    d.retired = 0;
+package com.guidewire.connect.ootb.provider;
+
+import com.guidewire.connect.core.insurancesuite.SuiteApplication;
+import com.guidewire.connect.core.logging.GwLoggerFactory;
+import com.guidewire.connect.document.model.Document;
+import com.guidewire.connect.xlp.mapping.strategies.common.CommonConstants;
+import com.smartcomm.provider.PropertiesCustomer;
+import gw.api.ig.logging.GwLogger;
+import org.apache.camel.CamelContext;
+import org.apache.commons.lang3.StringUtils;
+
+import java.util.Optional;
+
+public class CustomProperties implements PropertiesCustomer {
+
+    private CamelContext context;
+    private Document document;
+    private GwLogger logger;
+
+    private String PROJECT_ID = "gw.connect.smartcomm.%s.project.id";
+    private String TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.template.selector.id";
+    private String SPL_TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.spl.template.selector.id";
+    private String QUEUE_FOR_APPLICATION = "gw.connect.smartcomm.%s.queue.name";
+
+    public CustomProperties(CamelContext context, Document document) {
+        this.context = context;
+        this.document = document;
+        this.logger = (context != null) ? GwLoggerFactory.getLogger(context) : null;
+    }
+
+    @Override
+    public Optional<String> getProjectId(SuiteApplication suiteApplication) {
+        // Custom logic: Use a specific ID if the document has a certain metadata tag
+        if ("SpecialClaim".equals(document.getDescription())) {
+            return Optional.of("PROJECT_ABC");
+        }
+        // Fallback to default behavior
+        String propKey = String.format(PROJECT_ID, suiteApplication.getCode().toLowerCase());
+        return context.getPropertiesComponent().resolveProperty(propKey);
+    }
+
+    @Override
+    public Optional<String> getTemplateSelector(SuiteApplication suiteApplication) {
+        String appCode = suiteApplication.getCode().toLowerCase();
+        String lob = getDocumentLob();
+
+        // Segregate Signature Property to its dedicated Template Selector ID (691494790)
+        if (SuiteApplication.POLICY_CENTER.equals(suiteApplication)
+                && StringUtils.containsIgnoreCase(lob, CommonConstants.LOB_SIGNATURE_PROPERTY)) {
+            String splPropKey = String.format(SPL_TEMPLATE_SELECTOR, appCode);
+            Optional<String> splSelector = context.getPropertiesComponent().resolveProperty(splPropKey);
+            if (logger != null) {
+                logger.info("CustomProperties :: LOB='" + lob + "' -> key=" + splPropKey
+                        + ", selectorId=" + splSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
+            }
+            if (splSelector.isPresent() && StringUtils.isNotBlank(splSelector.get())) {
+                return splSelector;
+            }
+        }
+
+        // Default behavior for all existing LOBs (690895590)
+        String propKey = String.format(TEMPLATE_SELECTOR, appCode);
+        Optional<String> defaultSelector = context.getPropertiesComponent().resolveProperty(propKey);
+        if (logger != null) {
+            logger.info("CustomProperties :: LOB='" + lob + "' -> default key=" + propKey
+                    + ", selectorId=" + defaultSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
+        }
+        return defaultSelector;
+    }
+
+    @Override
+    public Optional<String> getQueueForApplication(SuiteApplication suiteApplication) {
+        String propKey = String.format(QUEUE_FOR_APPLICATION, suiteApplication.getCode().toLowerCase());
+        return context.getPropertiesComponent().resolveProperty(propKey);
+    }
+
+    private String getDocumentLob() {
+        if (document == null || document.getAdditionalMetadataProperties() == null) {
+            return "";
+        }
+        Object lobVal = document.getAdditionalMetadataProperties().get(CommonConstants.LOB);
+        return lobVal != null ? String.valueOf(lobVal).trim() : "";
+    }
+}
