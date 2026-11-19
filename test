@@ -47,7 +47,15 @@ public class CustomProperties implements PropertiesCustomer {
         String lob = getDocumentLob();
         String docContext = buildDocLogContext(lob);
 
-        // Segregate Signature Property to its dedicated Template Selector ID (691494790)
+        // 1. Entry log BEFORE condition check (verifies CustomProperties was invoked & shows exact LOB/metadata in Datadog)
+        if (logger != null) {
+            Object rawMetadata = (document != null) ? document.getAdditionalMetadataProperties() : null;
+            logger.info("In CustomProperties.getTemplateSelector [ENTRY]: SuiteApp: " + suiteApplication
+                    + ", " + docContext
+                    + ", AdditionalMetadataProperties: " + rawMetadata, "CUSTOM_PROPERTIES");
+        }
+
+        // 2. Segregate Signature Property to its dedicated Template Selector ID (691494790)
         if (SuiteApplication.POLICY_CENTER.equals(suiteApplication)
                 && StringUtils.containsIgnoreCase(lob, CommonConstants.LOB_SIGNATURE_PROPERTY)) {
             String splPropKey = String.format(SPL_TEMPLATE_SELECTOR, appCode);
@@ -55,24 +63,24 @@ public class CustomProperties implements PropertiesCustomer {
 
             if (splSelector.isPresent() && StringUtils.isNotBlank(splSelector.get())) {
                 if (logger != null) {
-                    logger.info("In CustomProperties: " + docContext
+                    logger.info("In CustomProperties.getTemplateSelector [SPL_MATCHED]: " + docContext
                             + ", PropertyKey: " + splPropKey
                             + ", TemplateSelectorId: " + splSelector.get(), "CUSTOM_PROPERTIES");
                 }
                 return splSelector;
             } else if (logger != null) {
-                logger.error("In CustomProperties: " + docContext
+                logger.error("In CustomProperties.getTemplateSelector [SPL_FALLBACK]: " + docContext
                         + ", PropertyKey: " + splPropKey
                         + " not found or blank in Helios/route.properties. Falling back to default selector.",
                         "SPL_SELECTOR_NOT_FOUND", null);
             }
         }
 
-        // Default behavior for all existing LOBs (690895590)
+        // 3. Default behavior for all existing LOBs (690895590)
         String propKey = String.format(TEMPLATE_SELECTOR, appCode);
         Optional<String> defaultSelector = context.getPropertiesComponent().resolveProperty(propKey);
         if (logger != null) {
-            logger.info("In CustomProperties: " + docContext
+            logger.info("In CustomProperties.getTemplateSelector [DEFAULT]: " + docContext
                     + ", PropertyKey: " + propKey
                     + ", TemplateSelectorId: " + defaultSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
         }
@@ -86,7 +94,17 @@ public class CustomProperties implements PropertiesCustomer {
     }
 
     private String getDocumentLob() {
-        if (document == null || document.getAdditionalMetadataProperties() == null) {
+        if (document == null) {
+            if (logger != null) {
+                logger.debug("In CustomProperties.getDocumentLob: Document object is null", "CUSTOM_PROPERTIES");
+            }
+            return "";
+        }
+        if (document.getAdditionalMetadataProperties() == null) {
+            if (logger != null) {
+                logger.debug("In CustomProperties.getDocumentLob: additionalMetadataProperties is null for Policy:: "
+                        + document.getPolicyNumber(), "CUSTOM_PROPERTIES");
+            }
             return "";
         }
         Object lobVal = document.getAdditionalMetadataProperties().get(CommonConstants.LOB);
