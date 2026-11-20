@@ -121,3 +121,37 @@ public class CustomProperties implements PropertiesCustomer {
                 + ", LOB: " + lob;
     }
 }
+
+
+
+
+{
+  "data": {
+    "applicationId": 11028379001,
+    "name": "gw.connect.smartcomm.pc.spl.template.selector.id",
+    "value": "691494790",
+    "isTenantSpecific": true,
+    "comment": "SmartCOMM Signature Property template selector ID for devbc",
+    "applyTo": {
+      "layerType": "deployment",
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:devbc:/deployment/andromeda"
+    }
+  }
+}
+
+
+
+
+{
+  "data": {
+    "applicationId": 11028379001,
+    "name": "gw.connect.smartcomm.propertycustomerprovider",
+    "value": "com.guidewire.connect.ootb.provider.CustomProperties",
+    "isTenantSpecific": true,
+    "comment": "Enable CustomProperties provider for devbc",
+    "applyTo": {
+      "layerType": "deployment",
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:devbc:/deployment/andromeda"
+    }
+  }
+}
