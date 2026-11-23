@@ -1,145 +1,16 @@
-package com.guidewire.connect.ootb.provider;
-
-import com.guidewire.connect.core.insurancesuite.SuiteApplication;
-import com.guidewire.connect.core.logging.GwLoggerFactory;
-import com.guidewire.connect.document.model.Document;
-import com.guidewire.connect.xlp.mapping.strategies.common.CommonConstants;
-import com.smartcomm.provider.PropertiesCustomer;
-import gw.api.ig.logging.GwLogger;
-import org.apache.camel.CamelContext;
-import org.apache.commons.lang3.StringUtils;
-
-import java.util.Optional;
-
-public class CustomProperties implements PropertiesCustomer {
-
-    private CamelContext context;
-    private Document document;
-    private GwLogger logger = null;
-
-    private String PROJECT_ID = "gw.connect.smartcomm.%s.project.id";
-    private String TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.template.selector.id";
-    private String SPL_TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.spl.template.selector.id";
-    private String QUEUE_FOR_APPLICATION = "gw.connect.smartcomm.%s.queue.name";
-
-    public CustomProperties(CamelContext context, Document document) {
-        this.context = context;
-        this.document = document;
-        if (context != null) {
-            this.logger = GwLoggerFactory.getLogger(context);
-        }
-    }
-
-    @Override
-    public Optional<String> getProjectId(SuiteApplication suiteApplication) {
-        // Custom logic: Use a specific ID if the document has a certain metadata tag
-        if ("SpecialClaim".equals(document.getDescription())) {
-            return Optional.of("PROJECT_ABC");
-        }
-        // Fallback to default behavior
-        String propKey = String.format(PROJECT_ID, suiteApplication.getCode().toLowerCase());
-        return context.getPropertiesComponent().resolveProperty(propKey);
-    }
-
-    @Override
-    public Optional<String> getTemplateSelector(SuiteApplication suiteApplication) {
-        String appCode = suiteApplication.getCode().toLowerCase();
-        String lob = getDocumentLob();
-        String docContext = buildDocLogContext(lob);
-
-        // 1. Entry log BEFORE condition check (verifies CustomProperties was invoked & shows exact LOB/metadata in Datadog)
-        if (logger != null) {
-            Object rawMetadata = (document != null) ? document.getAdditionalMetadataProperties() : null;
-            logger.info("In CustomProperties.getTemplateSelector [ENTRY]: SuiteApp: " + suiteApplication
-                    + ", " + docContext
-                    + ", AdditionalMetadataProperties: " + rawMetadata, "CUSTOM_PROPERTIES");
-        }
-
-        // 2. Segregate Signature Property to its dedicated Template Selector ID (691494790)
-        if (SuiteApplication.POLICY_CENTER.equals(suiteApplication)
-                && StringUtils.containsIgnoreCase(lob, CommonConstants.LOB_SIGNATURE_PROPERTY)) {
-            String splPropKey = String.format(SPL_TEMPLATE_SELECTOR, appCode);
-            Optional<String> splSelector = context.getPropertiesComponent().resolveProperty(splPropKey);
-
-            if (splSelector.isPresent() && StringUtils.isNotBlank(splSelector.get())) {
-                if (logger != null) {
-                    logger.info("In CustomProperties.getTemplateSelector [SPL_MATCHED]: " + docContext
-                            + ", PropertyKey: " + splPropKey
-                            + ", TemplateSelectorId: " + splSelector.get(), "CUSTOM_PROPERTIES");
-                }
-                return splSelector;
-            } else if (logger != null) {
-                logger.error("In CustomProperties.getTemplateSelector [SPL_FALLBACK]: " + docContext
-                        + ", PropertyKey: " + splPropKey
-                        + " not found or blank in Helios/route.properties. Falling back to default selector.",
-                        "SPL_SELECTOR_NOT_FOUND", null);
-            }
-        }
-
-        // 3. Default behavior for all existing LOBs (690895590)
-        String propKey = String.format(TEMPLATE_SELECTOR, appCode);
-        Optional<String> defaultSelector = context.getPropertiesComponent().resolveProperty(propKey);
-        if (logger != null) {
-            logger.info("In CustomProperties.getTemplateSelector [DEFAULT]: " + docContext
-                    + ", PropertyKey: " + propKey
-                    + ", TemplateSelectorId: " + defaultSelector.orElse("NOT_FOUND"), "CUSTOM_PROPERTIES");
-        }
-        return defaultSelector;
-    }
-
-    @Override
-    public Optional<String> getQueueForApplication(SuiteApplication suiteApplication) {
-        String propKey = String.format(QUEUE_FOR_APPLICATION, suiteApplication.getCode().toLowerCase());
-        return context.getPropertiesComponent().resolveProperty(propKey);
-    }
-
-    private String getDocumentLob() {
-        if (document == null) {
-            if (logger != null) {
-                logger.debug("In CustomProperties.getDocumentLob: Document object is null", "CUSTOM_PROPERTIES");
-            }
-            return "";
-        }
-        if (document.getAdditionalMetadataProperties() == null) {
-            if (logger != null) {
-                logger.debug("In CustomProperties.getDocumentLob: additionalMetadataProperties is null for Policy:: "
-                        + document.getPolicyNumber(), "CUSTOM_PROPERTIES");
-            }
-            return "";
-        }
-        Object lobVal = document.getAdditionalMetadataProperties().get(CommonConstants.LOB);
-        return lobVal != null ? String.valueOf(lobVal).trim() : "";
-    }
-
-    private String buildDocLogContext(String lob) {
-        String policyNum = (document != null) ? document.getPolicyNumber() : null;
-        String jobNum = (document != null) ? document.getJobNumber() : null;
-        String docId = (document != null) ? document.getDocumentIdentifier() : null;
-        return "For Policy:: " + policyNum
-                + ", JobNumber: " + jobNum
-                + ", DocumentIdentifier: " + docId
-                + ", LOB: " + lob;
-    }
-}
-
-
-
-
 {
   "data": {
     "applicationId": 11028379001,
     "name": "gw.connect.smartcomm.pc.spl.template.selector.id",
     "value": "691494790",
     "isTenantSpecific": true,
-    "comment": "SmartCOMM Signature Property template selector ID for devbc",
+    "comment": "SmartCOMM Signature Property template selector ID for qabc",
     "applyTo": {
       "layerType": "deployment",
-      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:devbc:/deployment/andromeda"
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:qabc:/deployment/andromeda"
     }
   }
 }
-
-
 
 
 {
@@ -148,26 +19,10 @@ public class CustomProperties implements PropertiesCustomer {
     "name": "gw.connect.smartcomm.propertycustomerprovider",
     "value": "com.guidewire.connect.ootb.provider.CustomProperties",
     "isTenantSpecific": true,
-    "comment": "Enable CustomProperties provider for devbc",
+    "comment": "Enable CustomProperties provider for qabc",
     "applyTo": {
       "layerType": "deployment",
-      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:devbc:/deployment/andromeda"
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:qabc:/deployment/andromeda"
     }
   }
 }
-
-camelVersion=4.4.3
-integrationGatewayVersion=2024.07.0
-igArtifactRepoUrl=https://bitbucket.axaxl.dev-1.us-east-1.guidewire.net/rest/api/1.0/projects/axaxldev/repos/ig-maven-repository/raw/repository
-igEdgeNodeUrl=https://amer.binrepo.guidewire.net/artifactory/devconnect-mvn-prod-local/
-swaggerUIClientId=0oa11aqSd05Nsmr6T358
-applicationVersion=1.1.3
-
-igArtifactRepoUsername =azeezmohammed.mohiuddin@contractor.axaxl.com
-igArtifactRepoPassword =BBDC-MDQwNzcyMTYxNDk20i05AwMhZsjAGUzQTY3f7h4uM60t
-igEdgeNodeUsername =azeezmohammed.mohiuddin@contractor.axaxl.com
-igEdgeNodePassword =cmVmdGtuOjAxOjE3NDI4MDUxNDM6eGd3SGF2dmNtR0F6UGRSZW84QXJjRXA4Qnd5
-systemProp.org.gradle.internal.http.connectionTimeout=700000
-systemProp.org.gradle.internal.http.socketTimeout=700000
-systemProp.org.gradle.internal.https.connectionTimeout=700000
-systemProp.org.gradle.internal.https.socketTimeout=700000
