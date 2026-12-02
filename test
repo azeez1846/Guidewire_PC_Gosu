@@ -1,25 +1,17 @@
-var rw = DataChange.util.ResultsWriter
+SELECT
+  job.jobnumber,
+  subline.updatetime,
+  subline.lrarofactor_ext,
+  subline.deregfactor_ext,
+  typeof(subline.lrarofactor_ext) AS cda_col_type
+FROM pc10_replication.pcx_gl7subline subline
+JOIN pc10_replication.pc_policyperiod pp ON pp.id = subline.branchid
+JOIN pc10_replication.pc_job job ON job.id = pp.jobid
+WHERE subline.lrarofactor_ext IS NOT NULL OR subline.deregfactor_ext IS NOT NULL
+ORDER BY subline.updatetime DESC
+LIMIT 30
 
-try {
-  var job = Job.finder.findJobByJobNumber("0005910447")
-  var pp = job.LatestPeriod
 
-  rw.append("\nJob # - " + job.JobNumber + " | Policy # - " + pp.PolicyNumber + " | Status - " + pp.Status + "\n")
 
-  for (line in pp.Lines) {
-    for (cov in line.AllCoverables) {
-      if ((typeof cov).RelativeName == "GL7Subline") {
-        rw.append("\nPublicID: " + (cov as KeyableBean).PublicID + " | State: " + cov.CoverableState)
-        for (prop in (typeof cov).TypeInfo.Properties) {
-          var pName = prop.Name.toLowerCase()
-          if (pName.contains("lraro") or pName.contains("dereg") or pName == "jurisdiction") {
-            rw.append(" | " + prop.Name + " = " + prop.Accessor.getValue(cov))
-          }
-        }
-      }
-    }
-  }
-  rw.append("\n")
-} catch (ex : Exception) {
-  rw.append("\n" + ex.Message + "\n")
-}
+  CASE WHEN typeof(subline.lrarofactor_ext) = 'decimal(5,2)' AND subline.updatetime >= TIMESTAMP '2026-11-26 00:00:00' THEN (subline.lrarofactor_ext / 10)::decimal (38, 4) ELSE subline.lrarofactor_ext::decimal (38, 4) END AS lrarofactor,
+  CASE WHEN typeof(subline.deregfactor_ext) = 'decimal(5,2)' AND subline.updatetime >= TIMESTAMP '2026-11-26 00:00:00' THEN (subline.deregfactor_ext / 10)::decimal (38, 4) ELSE subline.deregfactor_ext::decimal (38, 4) END AS deregfactor
