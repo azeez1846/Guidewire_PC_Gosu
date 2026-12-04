@@ -1,17 +1,231 @@
-SELECT
-  job.jobnumber,
-  subline.updatetime,
-  subline.lrarofactor_ext,
-  subline.deregfactor_ext,
-  typeof(subline.lrarofactor_ext) AS cda_col_type
-FROM pc10_replication.pcx_gl7subline subline
-JOIN pc10_replication.pc_policyperiod pp ON pp.id = subline.branchid
-JOIN pc10_replication.pc_job job ON job.id = pp.jobid
-WHERE subline.lrarofactor_ext IS NOT NULL OR subline.deregfactor_ext IS NOT NULL
-ORDER BY subline.updatetime DESC
-LIMIT 30
+@XmlElementWrapper(name = "signaturePropertyLineList")
+@XmlElement(name = "signaturePropertyLine")
+private ArrayList<AccSignaturePropertyLine> signaturePropertyLineList = new ArrayList();
+
+package com.guidewire.connect.xlp.mapping.strategies.common;
+
+public class CommonConstants {
+    public static final String OBU = "OBU";
+    public static final String DOC_CAT = "DocCategory";
+    public static final String DOC_TYPE = "DocType";
+    public static final String POL_NUM = "PolicyNumber";
+    public static final String ACC_NAME = "AccName";
+    public static final String UW_YEAR = "UWYear";
+    public static final String REF_NUM = "refNumber";
+    public static final String LOB = "LOB";
+    public static final String LOB_SIGNATURE_PROPERTY = "Signature Property";
+    public static final String IS_SPL_ACC_PROPOSAL = "isSplAccProposal";
+    public static final String FINAL = "Final";
+    public static final String COMMENTS_NOTES = "commentsOrNotes";
+    public static final String INS_SUPP_DOC = "insuredSuppliedDoc";
+    public static final String JOB_ID = "JobID";
+    public static final String SPACE = " ";
+}
+
+
+package com.guidewire.integrationgateway.route;
+
+import com.guidewire.connect.core.logging.GeneralLoggingProcessor;
+import com.guidewire.connect.core.logging.GwLoggerFactory;
+import com.guidewire.connect.core.processor.HttpHeaderFilterProcessor;
+import com.guidewire.connect.dps.model.response.CreateDocumentResponse;
+import com.guidewire.connect.dps.route.DocumentProductionRestRouteBuilder;
+import com.guidewire.connect.models.pc.root.PCAccDocumentCreationRequest;
+import com.guidewire.connect.xlp.mapping.strategies.common.CommonConstants;
+import com.guidewire.integrationgateway.builder.DocumentProductionCustomRouteBuilder;
+import gw.api.ig.logging.GwLogger;
+import org.apache.camel.Exchange;
+import org.apache.camel.model.rest.ParamDefinition;
+import org.apache.camel.model.rest.RestParamType;
+import org.apache.http.entity.ContentType;
+
+import javax.inject.Named;
+
+@Named
+public class AccountProposalRestRoute extends DocumentProductionRestRouteBuilder {
+
+    public static final String ACC_PATH = "account";
+    public static final String DOC_IDENTIFIER = "docIdentifier";
+    public static final String CREATE_ACC_DOCUMENT_SYNCHRONOUSLY = "createAccDocumentSynchronously";
+
+    private static final String REST_ROUTE_NAME_PREFIX = "restDirect";
+    private static final String DIRECT_PREFIX = "direct://";
+
+    public static final String CREATE_ACC_DOCUMENT_SYNCHRONOUSLY_ROUTE_NAME = REST_ROUTE_NAME_PREFIX + "CreateAccDocumentSynchronously";
+    public static final String DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY = DIRECT_PREFIX + CREATE_ACC_DOCUMENT_SYNCHRONOUSLY_ROUTE_NAME;
+
+    @Override
+    public void configure() throws Exception {
+        //setDefaultRestConfiguration("Guidewire Connect Smart Communications", "1.3.0");
+        configureCreateAccDocumentSynchronouslyService();
+    }
+
+    /**
+     * Enables the Rest endpoint which allows the creation of account level proposal documents synchronously.
+     */
+    protected void configureCreateAccDocumentSynchronouslyService() {
+        rest()
+                .path(ACC_PATH)
+                .post(CREATE_ACC_DOCUMENT_SYNCHRONOUSLY)
+                .id(addRestPrefix(CREATE_ACC_DOCUMENT_SYNCHRONOUSLY))
+                .description("Create a quote / binder proposal document synchronously.")
+                .param(getDocIdentifierParam())
+                .type(PCAccDocumentCreationRequest.class)
+                .outType(CreateDocumentResponse.class)
+                .consumes(ContentType.APPLICATION_JSON.toString())
+                .produces(ContentType.APPLICATION_JSON.getMimeType())
+                .responseMessages(getDefaultRestResponseMessages())
+                .to(DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY);
+        //@formatter:on
+
+        from(DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY)
+                .routeId(CREATE_ACC_DOCUMENT_SYNCHRONOUSLY_ROUTE_NAME)
+                .process(this::tagSignaturePropertyProposal)
+                .marshal().jacksonXml()
+                //.process(new GeneralLoggingProcessor("ACCOUNT_PROPOSAL_REQUEST", "XML Request from PC: ${body}"))
+                .log("Account Proposal Document Request from PC: ${body}")
+                .process(new HttpHeaderFilterProcessor())
+                .to(DocumentProductionCustomRouteBuilder.DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY);
+    }
+
+    private void tagSignaturePropertyProposal(Exchange exchange) {
+        GwLogger logger = GwLoggerFactory.getLogger(exchange.getContext());
+        PCAccDocumentCreationRequest accRequest = exchange.getIn().getBody(PCAccDocumentCreationRequest.class);
+        String docIdentifier = exchange.getIn().getHeader(DOC_IDENTIFIER, String.class);
+        boolean isSpl = accRequest != null
+                && accRequest.getSignaturePropertyLineList() != null
+                && !accRequest.getSignaturePropertyLineList().isEmpty();
+        exchange.setProperty(CommonConstants.IS_SPL_ACC_PROPOSAL, isSpl);
+        if (logger != null) {
+            logger.info("In AccountProposalRestRoute.tagSignaturePropertyProposal: DocumentIdentifier: " + docIdentifier
+                    + ", IsSignatureProperty: " + isSpl
+                    + ", ArchiveFileName: " + (accRequest != null ? accRequest.getArchiveFileName() : "null")
+                    + ", IsQuoteProposal: " + (accRequest != null ? accRequest.getIsQuoteProposal() : "null")
+                    + ", IsBinderInvoice: " + (accRequest != null ? accRequest.getIsBinderInvoice() : "null"),
+                    "ACC_PROPOSAL_ROUTE");
+        }
+    }
+
+    /**
+     * Creates a REST header parameter for the document entity indentifier from PC
+     *
+     * @return Rest parameter definition for the document entity indentifier
+     */
+    protected ParamDefinition getDocIdentifierParam() {
+        ParamDefinition definition = new ParamDefinition();
+        definition.setName(DOC_IDENTIFIER);
+        definition.setRequired(true);
+        definition.setType(RestParamType.header);
+        return definition;
+    }
+}
 
 
 
-  CASE WHEN typeof(subline.lrarofactor_ext) = 'decimal(5,2)' AND subline.updatetime >= TIMESTAMP '2026-11-26 00:00:00' THEN (subline.lrarofactor_ext / 10)::decimal (38, 4) ELSE subline.lrarofactor_ext::decimal (38, 4) END AS lrarofactor,
-  CASE WHEN typeof(subline.deregfactor_ext) = 'decimal(5,2)' AND subline.updatetime >= TIMESTAMP '2026-11-26 00:00:00' THEN (subline.deregfactor_ext / 10)::decimal (38, 4) ELSE subline.deregfactor_ext::decimal (38, 4) END AS deregfactor
+
+
+
+
+package com.guidewire.integrationgateway.processor;
+
+import com.guidewire.connect.core.insurancesuite.SuiteApplication;
+import com.guidewire.connect.core.logging.GwLoggerFactory;
+import com.guidewire.connect.dps.smartcomm.route.SmartCommRouteProperties;
+import com.guidewire.connect.xlp.mapping.strategies.common.CommonConstants;
+import com.smartcomm.model.api.DocumentRequest;
+import com.smartcomm.model.api.Properties;
+import gw.api.ig.GwUtilities;
+import gw.api.ig.logging.GwLogger;
+import org.apache.camel.Exchange;
+import org.apache.camel.Processor;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.http.entity.ContentType;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Optional;
+
+public class GenerateAccDocumentRequestProcessor implements Processor {
+    private static final String MERGE_PDF_PARAM = "merge.pdf";
+    private static final String DOC_IDENTIFIER_HEADER = "docIdentifier";
+    private static final String SPL_TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.spl.template.selector.id";
+    private static final String SPL_XML_OPEN_TAG = "<signaturePropertyLineList>";
+    private static final String SPL_XML_CLOSE_TAG = "</signaturePropertyLineList>";
+    private static final String LOG_ACTION = "ACC_PROPOSAL_PROCESSOR";
+
+    private final SmartCommRouteProperties properties;
+
+    public GenerateAccDocumentRequestProcessor(SmartCommRouteProperties properties) {
+        this.properties = properties;
+    }
+
+    public void process(Exchange exchange) throws Exception {
+        GwLogger logger = GwLoggerFactory.getLogger(exchange.getContext());
+        String request = exchange.getIn().getBody(String.class);
+        logger.debug("In GenerateAccDocumentRequestProcessor::Input exchange request : ", request);
+        SuiteApplication application = SuiteApplication.fromString("pc");
+        String projectId = (String) this.properties.getProjectId(application).orElse((String) null);
+        String templateSelector = resolveTemplateSelector(exchange, application, request, logger);
+        DocumentRequest documentRequest = new DocumentRequest();
+        if (projectId != null && !projectId.isBlank() && !projectId.isEmpty()) {
+            documentRequest.setProjectId(Long.parseLong(projectId));
+        }
+
+        documentRequest.setBatchConfigResId(Long.parseLong(templateSelector));
+        documentRequest.setTransactionDataType(ContentType.APPLICATION_XML.getMimeType());
+        Properties properties1 = new Properties();
+        properties1.setName(MERGE_PDF_PARAM);
+        properties1.setValue("true");
+        documentRequest.addPropertiesItem(properties1);
+        String encodedData = Base64.getEncoder().encodeToString(request.getBytes());
+        logger.debug("In GenerateAccDocumentRequestProcessor::encodedData : ", encodedData);
+        documentRequest.setTransactionData(encodedData);
+        exchange.getIn().setBody(documentRequest, DocumentRequest.class);
+    }
+
+    private String resolveTemplateSelector(Exchange exchange, SuiteApplication application, String request, GwLogger logger) {
+        String docIdentifier = exchange.getIn().getHeader(DOC_IDENTIFIER_HEADER, String.class);
+        Boolean isSplProp = exchange.getProperty(CommonConstants.IS_SPL_ACC_PROPOSAL, Boolean.class);
+        boolean isSpl = (isSplProp != null) ? isSplProp : isSignaturePropertyXml(request);
+
+        if (logger != null) {
+            logger.info("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector (ENTRY): DocumentIdentifier: "
+                    + docIdentifier + ", IsSplProperty: " + isSplProp + ", IsSignatureProperty: " + isSpl, LOG_ACTION);
+        }
+
+        if (SuiteApplication.POLICY_CENTER.equals(application) && isSpl) {
+            String appCode = application.getCode().toLowerCase();
+            String splPropKey = String.format(SPL_TEMPLATE_SELECTOR, appCode);
+            Optional<String> splSelector = exchange.getContext().getPropertiesComponent().resolveProperty(splPropKey);
+
+            if (splSelector.isPresent() && StringUtils.isNotBlank(splSelector.get())) {
+                if (logger != null) {
+                    logger.info("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector (SPL_MATCHED): DocumentIdentifier: "
+                            + docIdentifier + ", PropertyKey: " + splPropKey
+                            + ", TemplateSelectorId: " + splSelector.get(), LOG_ACTION);
+                }
+                return splSelector.get();
+            } else if (logger != null) {
+                logger.error("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector (SPL_FALLBACK): DocumentIdentifier: "
+                        + docIdentifier + ", PropertyKey: " + splPropKey
+                        + " not found or blank in Helios/route.properties. Falling back to default selector.",
+                        "SPL_SELECTOR_NOT_FOUND", null);
+            }
+        }
+
+        String defaultSelector = (String) this.properties.getTemplateSelector(application).orElseThrow();
+        if (logger != null) {
+            logger.info("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector [DEFAULT]: DocumentIdentifier: "
+                    + docIdentifier + ", TemplateSelectorId: " + defaultSelector, LOG_ACTION);
+        }
+        return defaultSelector;
+    }
+
+    private boolean isSignaturePropertyXml(String xml) {
+        if (StringUtils.isBlank(xml)) {
+            return false;
+        }
+        String innerContent = StringUtils.substringBetween(xml, SPL_XML_OPEN_TAG, SPL_XML_CLOSE_TAG);
+        return StringUtils.isNotBlank(innerContent);
+    }
+}
