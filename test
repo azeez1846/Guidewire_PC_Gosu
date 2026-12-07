@@ -1,101 +1,48 @@
-Sub SideBySideOldPolicies()
-    Dim ws As Worksheet, outWs As Worksheet
-    Dim lastRow As Long, r As Long, outRow As Long
-    Dim rawPol As String, basePol As String, baseUpper As String, polUpper As String
-    Dim dictOld As Object, dictClean As Object
-    Dim dictAcct As Object, dictOldEvt As Object, dictCleanEvt As Object
-    Dim dictOldEff As Object, dictCleanEff As Object
-    Dim dataPol As Variant, dataAcct As Variant, dataEvt As Variant, dataEff As Variant
-    Dim k As Variant, bKey As String
-    
-    Application.ScreenUpdating = False
-    Set ws = ActiveSheet
-    If ws.FilterMode Then ws.ShowAllData
-    
-    lastRow = ws.Cells(ws.Rows.Count, 9).End(xlUp).Row ' Column I = policynumber
-    dataPol = ws.Range("I1:I" & lastRow).Value
-    dataAcct = ws.Range("J1:J" & lastRow).Value        ' Column J = accountholder
-    dataEvt = ws.Range("A1:A" & lastRow).Value         ' Column A = eventid
-    dataEff = ws.Range("G1:G" & lastRow).Value         ' Column G = effectivedate
-    
-    Set dictOld = CreateObject("Scripting.Dictionary")
-    Set dictClean = CreateObject("Scripting.Dictionary")
-    Set dictAcct = CreateObject("Scripting.Dictionary")
-    Set dictOldEvt = CreateObject("Scripting.Dictionary")
-    Set dictCleanEvt = CreateObject("Scripting.Dictionary")
-    Set dictOldEff = CreateObject("Scripting.Dictionary")
-    Set dictCleanEff = CreateObject("Scripting.Dictionary")
-    
-    For r = 2 To lastRow
-        rawPol = Trim(CStr(dataPol(r, 1)))
-        If rawPol <> "" Then
-            polUpper = UCase(rawPol)
-            If Right(polUpper, 4) = "_OLD" Then
-                basePol = Trim(Left(rawPol, Len(rawPol) - 4))
-                baseUpper = UCase(basePol)
-                If Not dictOld.Exists(baseUpper) Then
-                    dictOld(baseUpper) = rawPol
-                    dictAcct(baseUpper) = CStr(dataAcct(r, 1))
-                    dictOldEvt(baseUpper) = CStr(dataEvt(r, 1))
-                    dictOldEff(baseUpper) = Left(Trim(CStr(dataEff(r, 1))), 10)
-                End If
-            Else
-                If Not dictClean.Exists(polUpper) Then
-                    dictClean(polUpper) = rawPol
-                    dictCleanEvt(polUpper) = CStr(dataEvt(r, 1))
-                    dictCleanEff(polUpper) = Left(Trim(CStr(dataEff(r, 1))), 10)
-                End If
-            End If
-        End If
-    Next r
-    
-    Application.DisplayAlerts = False
-    On Error Resume Next
-    Worksheets("Side_By_Side").Delete
-    On Error GoTo 0
-    Application.DisplayAlerts = True
-    
-    Set outWs = Worksheets.Add(After:=ws)
-    outWs.Name = "Side_By_Side"
-    outWs.Range("A1:G1").Value = Array("Old_Policy_Number", "Clean_Policy_Number", "Account_Holder", "Old_EventID", "Clean_EventID", "Old_EffDate", "Clean_EffDate")
-    
-    outRow = 2
-    For Each k In dictOld.Keys
-        bKey = CStr(k)
-        outWs.Cells(outRow, 1).Value = dictOld(bKey)
-        If dictClean.Exists(bKey) Then
-            outWs.Cells(outRow, 2).Value = dictClean(bKey)
-            outWs.Cells(outRow, 5).Value = dictCleanEvt(bKey)
-            outWs.Cells(outRow, 7).Value = dictCleanEff(bKey)
-        Else
-            outWs.Cells(outRow, 2).Value = "" ' Blank when not present
-        End If
-        outWs.Cells(outRow, 3).Value = dictAcct(bKey)
-        outWs.Cells(outRow, 4).Value = dictOldEvt(bKey)
-        outWs.Cells(outRow, 6).Value = dictOldEff(bKey)
-        outRow = outRow + 1
-    Next k
-    
-    ' Sort so matched pairs appear first, blanks at the bottom
-    If outRow > 2 Then
-        With outWs.Sort
-            .SortFields.Clear
-            .SortFields.Add Key:=outWs.Range("B2:B" & (outRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SortFields.Add Key:=outWs.Range("A2:A" & (outRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SetRange outWs.Range("A1:G" & (outRow - 1))
-            .Header = xlYes
-            .Apply
-        End With
-    End If
-    
-    With outWs.Range("A1:G1")
-        .Font.Bold = True
-        .Interior.Color = RGB(217, 225, 242)
-    End With
-    outWs.Range("A1:G1").AutoFilter
-    outWs.Columns("A:G").AutoFit
-    outWs.Activate
-    Application.ScreenUpdating = True
-    
-    MsgBox "Done! Check the 'Side_By_Side' tab (Column A = _Old, Column B = Clean or Blank).", vbInformation
-End Sub
+SELECT DISTINCT
+  producercode.code AS producercode,
+  producercode.description AS description,
+  coalesce(org.name, org.namedenorm) AS organizationname,
+  producercode.winsbrokercode_ext AS winsbrokercode_ext,
+  producercode.xlnameid_ext AS xlnameid_ext,
+  primarybrokercontact.emailaddress1 AS primary_contact_email,
+  coalesce(produceraddress.addressline1, orgaddress.addressline1) AS address_1,
+  coalesce(produceraddress.addressline2, orgaddress.addressline2) AS address_2,
+  coalesce(produceraddress.addressline3, orgaddress.addressline3) AS address_3,
+  coalesce(produceraddress.city, orgaddress.city) AS city,
+  coalesce(producerstate.typecode, orgaddrstate.typecode) AS state,
+  coalesce(produceraddress.postalcode, orgaddress.postalcode) AS zip
+FROM
+  pc10_replication.pc_producercode producercode
+  LEFT JOIN pc10_replication.pc_organization org
+    ON org.id = producercode.organizationid
+    AND org.retired = 0
+  LEFT JOIN pc10_replication.pc_address produceraddress
+    ON produceraddress.id = producercode.addressid
+  LEFT JOIN pc10_replication.pctl_state producerstate
+    ON producerstate.id = produceraddress.state
+  LEFT JOIN pc10_replication.pc_contact orgcontact
+    ON orgcontact.id = org.contactid
+  LEFT JOIN pc10_replication.pc_address orgaddress
+    ON orgaddress.id = orgcontact.primaryaddressid
+  LEFT JOIN pc10_replication.pctl_state orgaddrstate
+    ON orgaddrstate.id = orgaddress.state
+  LEFT JOIN (
+    SELECT
+      bc.producercodeid,
+      c.emailaddress1
+    FROM
+      pc10_replication.pcx_brokercontact_ext bc
+      INNER JOIN pc10_replication.pctl_brokercontactrole_ext bcr
+        ON bcr.id = bc.role
+        AND bcr.typecode = 'PrimaryContact'
+      INNER JOIN pc10_replication.pc_contact c
+        ON c.id = bc.contactid
+        AND c.retired = 0
+    WHERE
+      bc.active = true
+      AND bc.retired = 0
+  ) primarybrokercontact
+    ON primarybrokercontact.producercodeid = producercode.id
+WHERE
+  producercode.retired = 0
+ORDER BY producercode ASC
