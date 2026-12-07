@@ -26,23 +26,16 @@ FROM
     ON orgaddress.id = orgcontact.primaryaddressid
   LEFT JOIN pc10_replication.pctl_state orgaddrstate
     ON orgaddrstate.id = orgaddress.state
-  LEFT JOIN (
-    SELECT
-      bc.producercodeid,
-      c.emailaddress1
-    FROM
-      pc10_replication.pcx_brokercontact_ext bc
-      INNER JOIN pc10_replication.pctl_brokercontactrole_ext bcr
-        ON bcr.id = bc.role
-        AND bcr.typecode = 'PrimaryContact'
-      INNER JOIN pc10_replication.pc_contact c
-        ON c.id = bc.contactid
-        AND c.retired = 0
-    WHERE
-      bc.active = true
-      AND bc.retired = 0
-  ) primarybrokercontact
-    ON primarybrokercontact.producercodeid = producercode.id
+  LEFT JOIN pc10_replication.pctl_brokercontactrole_ext bcr
+    ON bcr.typecode = 'PrimaryContact'
+  LEFT JOIN pc10_replication.pcx_brokercontact_ext bc
+    ON bc.producercodeid = producercode.id
+    AND bc.role = bcr.id
+    AND bc.active = true
+    AND bc.retired = 0
+  LEFT JOIN pc10_replication.pc_contact primarybrokercontact
+    ON primarybrokercontact.id = bc.contactid
+    AND primarybrokercontact.retired = 0
 WHERE
   producercode.retired = 0
 ORDER BY producercode ASC
