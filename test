@@ -29,12 +29,12 @@ FROM
   LEFT JOIN pc10_replication.pctl_brokercontactrole_ext bcr
     ON bcr.typecode = 'PrimaryContact'
   LEFT JOIN pc10_replication.pcx_brokercontact_ext bc
-    ON bc.producercodeid = producercode.id
+    ON bc.producercode = producercode.id
     AND bc.role = bcr.id
     AND bc.active = true
     AND bc.retired = 0
   LEFT JOIN pc10_replication.pc_contact primarybrokercontact
-    ON primarybrokercontact.id = bc.contactid
+    ON primarybrokercontact.id = bc.contact
     AND primarybrokercontact.retired = 0
 WHERE
   producercode.retired = 0
