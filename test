@@ -1,231 +1,192 @@
-@XmlElementWrapper(name = "signaturePropertyLineList")
-@XmlElement(name = "signaturePropertyLine")
-private ArrayList<AccSignaturePropertyLine> signaturePropertyLineList = new ArrayList();
+Sub CompareOldPolicies()
+    Dim ws As Worksheet
+    Dim outWs As Worksheet
+    Dim lastRow As Long, lastCol As Long
+    Dim r As Long, outRow As Long, c As Long
+    Dim polCol As Long, effCol As Long
+    Dim hdr As String
+    Dim rawPol As String, basePol As String, effKey As String
+    Dim polUpper As String, baseUpper As String
+    Dim isOld As Boolean
+    
+    Dim dictOldPols As Object
+    Dim dictCleanPols As Object
+    Dim dictOldTerms As Object
+    Dim dictCleanTerms As Object
+    
+    Dim dataPol As Variant, dataEff As Variant
+    Dim resAJ() As Variant, resAK() As Variant, resAL() As Variant
+    
+    Dim cntOldRows As Long, cntCleanRows As Long
+    Dim cntOldTrueDup As Long, cntOldDiffTerm As Long, cntOldOnly As Long
+    
+    Application.ScreenUpdating = False
+    Application.Calculation = xlCalculationManual
+    
+    Set ws = ActiveSheet
+    
+    ' 1. Clear any existing filter so all rows are checked
+    If ws.FilterMode Then ws.ShowAllData
+    
+    ' 2. Auto-detect policynumber & effectivedate columns (fallback to I and G)
+    polCol = 9
+    effCol = 7
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    For c = 1 To lastCol
+        hdr = LCase(Trim(CStr(ws.Cells(1, c).Value)))
+        If hdr = "policynumber" Then polCol = c
+        If hdr = "effectivedate" Then effCol = c
+    Next c
+    
+    lastRow = ws.Cells(ws.Rows.Count, polCol).End(xlUp).Row
+    If lastRow < 2 Then
+        MsgBox "No data rows found on this sheet!", vbExclamation
+        GoTo Cleanup
+    End If
+    
+    ' 3. Read policynumber & effectivedate into memory for fast scanning
+    dataPol = ws.Range(ws.Cells(1, polCol), ws.Cells(lastRow, polCol)).Value
+    dataEff = ws.Range(ws.Cells(1, effCol), ws.Cells(lastRow, effCol)).Value
+    
+    Set dictOldPols = CreateObject("Scripting.Dictionary")
+    Set dictCleanPols = CreateObject("Scripting.Dictionary")
+    Set dictOldTerms = CreateObject("Scripting.Dictionary")
+    Set dictCleanTerms = CreateObject("Scripting.Dictionary")
+    
+    ' 4. Pass 1: Collect all _Old and Clean policies (+ their effective dates)
+    For r = 2 To lastRow
+        rawPol = Trim(CStr(dataPol(r, 1)))
+        If rawPol <> "" Then
+            polUpper = UCase(rawPol)
+            If VarType(dataEff(r, 1)) = vbDate Then
+                effKey = Format(dataEff(r, 1), "yyyy-mm-dd")
+            Else
+                effKey = Left(Trim(CStr(dataEff(r, 1))), 10)
+            End If
+            
+            If Right(polUpper, 4) = "_OLD" Then
+                basePol = Trim(Left(rawPol, Len(rawPol) - 4))
+                baseUpper = UCase(basePol)
+                dictOldPols(baseUpper) = True
+                dictOldTerms(baseUpper & "|" & effKey) = True
+            Else
+                dictCleanPols(polUpper) = True
+                dictCleanTerms(polUpper & "|" & effKey) = True
+            End If
+        End If
+    Next r
+    
+    ' 5. Pass 2: Build helper columns AJ, AK, AL
+    ReDim resAJ(1 To lastRow, 1 To 1)
+    ReDim resAK(1 To lastRow, 1 To 1)
+    ReDim resAL(1 To lastRow, 1 To 1)
+    
+    resAJ(1, 1) = "Base_Policy"
+    resAK(1, 1) = "Show_In_Report"
+    resAL(1, 1) = "Duplicate_Check"
+    
+    For r = 2 To lastRow
+        rawPol = Trim(CStr(dataPol(r, 1)))
+        If rawPol = "" Then
+            resAJ(r, 1) = ""
+            resAK(r, 1) = "NO"
+            resAL(r, 1) = ""
+        Else
+            polUpper = UCase(rawPol)
+            isOld = (Right(polUpper, 4) = "_OLD")
+            If isOld Then
+                basePol = Trim(Left(rawPol, Len(rawPol) - 4))
+            Else
+                basePol = rawPol
+            End If
+            baseUpper = UCase(basePol)
+            
+            If VarType(dataEff(r, 1)) = vbDate Then
+                effKey = Format(dataEff(r, 1), "yyyy-mm-dd")
+            Else
+                effKey = Left(Trim(CStr(dataEff(r, 1))), 10)
+            End If
+            
+            resAJ(r, 1) = basePol
+            
+            If dictOldPols.Exists(baseUpper) Then
+                resAK(r, 1) = "YES"
+                
+                If dictOldTerms.Exists(baseUpper & "|" & effKey) And dictCleanTerms.Exists(baseUpper & "|" & effKey) Then
+                    resAL(r, 1) = "True Duplicate (Same Eff Date)"
+                    If isOld Then cntOldTrueDup = cntOldTrueDup + 1
+                ElseIf dictCleanPols.Exists(baseUpper) Then
+                    resAL(r, 1) = "Clean Exists (Different Eff Date)"
+                    If isOld Then cntOldDiffTerm = cntOldDiffTerm + 1
+                Else
+                    resAL(r, 1) = "Only _Old Exists"
+                    If isOld Then cntOldOnly = cntOldOnly + 1
+                End If
+                
+                If isOld Then
+                    cntOldRows = cntOldRows + 1
+                Else
+                    cntCleanRows = cntCleanRows + 1
+                End If
+            Else
+                resAK(r, 1) = "NO"
+                resAL(r, 1) = ""
+            End If
+        End If
+    Next r
+    
+    ' Write helper columns AJ, AK, AL onto Sheet0
+    ws.Range("AJ1:AJ" & lastRow).Value = resAJ
+    ws.Range("AK1:AK" & lastRow).Value = resAK
+    ws.Range("AL1:AL" & lastRow).Value = resAL
+    
+    ' 6. Create a clean new tab "Old_Comparison" with all paired rows
+    Application.DisplayAlerts = False
+    On Error Resume Next
+    Worksheets("Old_Comparison").Delete
+    On Error GoTo 0
+    Application.DisplayAlerts = True
+    
+    Set outWs = Worksheets.Add(After:=ws)
+    outWs.Name = "Old_Comparison"
+    
+    ws.Range("A1:AL1").Copy Destination:=outWs.Range("A1")
+    
+    outRow = 2
+    For r = 2 To lastRow
+        If resAK(r, 1) = "YES" Then
+            ws.Range("A" & r & ":AL" & r).Copy Destination:=outWs.Range("A" & outRow)
+            outRow = outRow + 1
+        End If
+    Next r
+    
+    ' 7. Sort by Base_Policy (AJ) then policynumber so 123456 & 123456_Old sit side-by-side
+    If outRow > 2 Then
+        With outWs.Sort
+            .SortFields.Clear
+            .SortFields.Add Key:=outWs.Range("AJ2:AJ" & (outRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+            .SortFields.Add Key:=outWs.Range(outWs.Cells(2, polCol), outWs.Cells(outRow - 1, polCol)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+            .SetRange outWs.Range("A1:AL" & (outRow - 1))
+            .Header = xlYes
+            .Apply
+        End With
+        outWs.Range("A1:AL1").AutoFilter
+        outWs.Columns("AJ:AL").AutoFit
+    End If
+    
+    outWs.Activate
+    
+    MsgBox "Done! Check the new 'Old_Comparison' tab (and columns AJ:AL on Sheet0)." & vbCrLf & vbCrLf & _
+           "Total Paired Rows Extracted: " & (cntOldRows + cntCleanRows) & vbCrLf & _
+           "  - Rows with _Old: " & cntOldRows & vbCrLf & _
+           "  - Matching Clean Policy Rows: " & cntCleanRows & vbCrLf & vbCrLf & _
+           "Breakdown of the " & cntOldRows & " _Old rows:" & vbCrLf & _
+           "  1. True Duplicate (Same Eff Date): " & cntOldTrueDup & vbCrLf & _
+           "  2. Clean Exists (Different Eff Date): " & cntOldDiffTerm & vbCrLf & _
+           "  3. Only _Old Exists (No Clean Match): " & cntOldOnly, _
+           vbInformation, "_Old Policy Comparison Complete"
 
-package com.guidewire.connect.xlp.mapping.strategies.common;
-
-public class CommonConstants {
-    public static final String OBU = "OBU";
-    public static final String DOC_CAT = "DocCategory";
-    public static final String DOC_TYPE = "DocType";
-    public static final String POL_NUM = "PolicyNumber";
-    public static final String ACC_NAME = "AccName";
-    public static final String UW_YEAR = "UWYear";
-    public static final String REF_NUM = "refNumber";
-    public static final String LOB = "LOB";
-    public static final String LOB_SIGNATURE_PROPERTY = "Signature Property";
-    public static final String IS_SPL_ACC_PROPOSAL = "isSplAccProposal";
-    public static final String FINAL = "Final";
-    public static final String COMMENTS_NOTES = "commentsOrNotes";
-    public static final String INS_SUPP_DOC = "insuredSuppliedDoc";
-    public static final String JOB_ID = "JobID";
-    public static final String SPACE = " ";
-}
-
-
-package com.guidewire.integrationgateway.route;
-
-import com.guidewire.connect.core.logging.GeneralLoggingProcessor;
-import com.guidewire.connect.core.logging.GwLoggerFactory;
-import com.guidewire.connect.core.processor.HttpHeaderFilterProcessor;
-import com.guidewire.connect.dps.model.response.CreateDocumentResponse;
-import com.guidewire.connect.dps.route.DocumentProductionRestRouteBuilder;
-import com.guidewire.connect.models.pc.root.PCAccDocumentCreationRequest;
-import com.guidewire.connect.xlp.mapping.strategies.common.CommonConstants;
-import com.guidewire.integrationgateway.builder.DocumentProductionCustomRouteBuilder;
-import gw.api.ig.logging.GwLogger;
-import org.apache.camel.Exchange;
-import org.apache.camel.model.rest.ParamDefinition;
-import org.apache.camel.model.rest.RestParamType;
-import org.apache.http.entity.ContentType;
-
-import javax.inject.Named;
-
-@Named
-public class AccountProposalRestRoute extends DocumentProductionRestRouteBuilder {
-
-    public static final String ACC_PATH = "account";
-    public static final String DOC_IDENTIFIER = "docIdentifier";
-    public static final String CREATE_ACC_DOCUMENT_SYNCHRONOUSLY = "createAccDocumentSynchronously";
-
-    private static final String REST_ROUTE_NAME_PREFIX = "restDirect";
-    private static final String DIRECT_PREFIX = "direct://";
-
-    public static final String CREATE_ACC_DOCUMENT_SYNCHRONOUSLY_ROUTE_NAME = REST_ROUTE_NAME_PREFIX + "CreateAccDocumentSynchronously";
-    public static final String DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY = DIRECT_PREFIX + CREATE_ACC_DOCUMENT_SYNCHRONOUSLY_ROUTE_NAME;
-
-    @Override
-    public void configure() throws Exception {
-        //setDefaultRestConfiguration("Guidewire Connect Smart Communications", "1.3.0");
-        configureCreateAccDocumentSynchronouslyService();
-    }
-
-    /**
-     * Enables the Rest endpoint which allows the creation of account level proposal documents synchronously.
-     */
-    protected void configureCreateAccDocumentSynchronouslyService() {
-        rest()
-                .path(ACC_PATH)
-                .post(CREATE_ACC_DOCUMENT_SYNCHRONOUSLY)
-                .id(addRestPrefix(CREATE_ACC_DOCUMENT_SYNCHRONOUSLY))
-                .description("Create a quote / binder proposal document synchronously.")
-                .param(getDocIdentifierParam())
-                .type(PCAccDocumentCreationRequest.class)
-                .outType(CreateDocumentResponse.class)
-                .consumes(ContentType.APPLICATION_JSON.toString())
-                .produces(ContentType.APPLICATION_JSON.getMimeType())
-                .responseMessages(getDefaultRestResponseMessages())
-                .to(DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY);
-        //@formatter:on
-
-        from(DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY)
-                .routeId(CREATE_ACC_DOCUMENT_SYNCHRONOUSLY_ROUTE_NAME)
-                .process(this::tagSignaturePropertyProposal)
-                .marshal().jacksonXml()
-                //.process(new GeneralLoggingProcessor("ACCOUNT_PROPOSAL_REQUEST", "XML Request from PC: ${body}"))
-                .log("Account Proposal Document Request from PC: ${body}")
-                .process(new HttpHeaderFilterProcessor())
-                .to(DocumentProductionCustomRouteBuilder.DIRECT_CREATE_ACC_DOCUMENT_SYNCHRONOUSLY);
-    }
-
-    private void tagSignaturePropertyProposal(Exchange exchange) {
-        GwLogger logger = GwLoggerFactory.getLogger(exchange.getContext());
-        PCAccDocumentCreationRequest accRequest = exchange.getIn().getBody(PCAccDocumentCreationRequest.class);
-        String docIdentifier = exchange.getIn().getHeader(DOC_IDENTIFIER, String.class);
-        boolean isSpl = accRequest != null
-                && accRequest.getSignaturePropertyLineList() != null
-                && !accRequest.getSignaturePropertyLineList().isEmpty();
-        exchange.setProperty(CommonConstants.IS_SPL_ACC_PROPOSAL, isSpl);
-        if (logger != null) {
-            logger.info("In AccountProposalRestRoute.tagSignaturePropertyProposal: DocumentIdentifier: " + docIdentifier
-                    + ", IsSignatureProperty: " + isSpl
-                    + ", ArchiveFileName: " + (accRequest != null ? accRequest.getArchiveFileName() : "null")
-                    + ", IsQuoteProposal: " + (accRequest != null ? accRequest.getIsQuoteProposal() : "null")
-                    + ", IsBinderInvoice: " + (accRequest != null ? accRequest.getIsBinderInvoice() : "null"),
-                    "ACC_PROPOSAL_ROUTE");
-        }
-    }
-
-    /**
-     * Creates a REST header parameter for the document entity indentifier from PC
-     *
-     * @return Rest parameter definition for the document entity indentifier
-     */
-    protected ParamDefinition getDocIdentifierParam() {
-        ParamDefinition definition = new ParamDefinition();
-        definition.setName(DOC_IDENTIFIER);
-        definition.setRequired(true);
-        definition.setType(RestParamType.header);
-        return definition;
-    }
-}
-
-
-
-
-
-
-
-package com.guidewire.integrationgateway.processor;
-
-import com.guidewire.connect.core.insurancesuite.SuiteApplication;
-import com.guidewire.connect.core.logging.GwLoggerFactory;
-import com.guidewire.connect.dps.smartcomm.route.SmartCommRouteProperties;
-import com.guidewire.connect.xlp.mapping.strategies.common.CommonConstants;
-import com.smartcomm.model.api.DocumentRequest;
-import com.smartcomm.model.api.Properties;
-import gw.api.ig.GwUtilities;
-import gw.api.ig.logging.GwLogger;
-import org.apache.camel.Exchange;
-import org.apache.camel.Processor;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.http.entity.ContentType;
-
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
-import java.util.Optional;
-
-public class GenerateAccDocumentRequestProcessor implements Processor {
-    private static final String MERGE_PDF_PARAM = "merge.pdf";
-    private static final String DOC_IDENTIFIER_HEADER = "docIdentifier";
-    private static final String SPL_TEMPLATE_SELECTOR = "gw.connect.smartcomm.%s.spl.template.selector.id";
-    private static final String SPL_XML_OPEN_TAG = "<signaturePropertyLineList>";
-    private static final String SPL_XML_CLOSE_TAG = "</signaturePropertyLineList>";
-    private static final String LOG_ACTION = "ACC_PROPOSAL_PROCESSOR";
-
-    private final SmartCommRouteProperties properties;
-
-    public GenerateAccDocumentRequestProcessor(SmartCommRouteProperties properties) {
-        this.properties = properties;
-    }
-
-    public void process(Exchange exchange) throws Exception {
-        GwLogger logger = GwLoggerFactory.getLogger(exchange.getContext());
-        String request = exchange.getIn().getBody(String.class);
-        logger.debug("In GenerateAccDocumentRequestProcessor::Input exchange request : ", request);
-        SuiteApplication application = SuiteApplication.fromString("pc");
-        String projectId = (String) this.properties.getProjectId(application).orElse((String) null);
-        String templateSelector = resolveTemplateSelector(exchange, application, request, logger);
-        DocumentRequest documentRequest = new DocumentRequest();
-        if (projectId != null && !projectId.isBlank() && !projectId.isEmpty()) {
-            documentRequest.setProjectId(Long.parseLong(projectId));
-        }
-
-        documentRequest.setBatchConfigResId(Long.parseLong(templateSelector));
-        documentRequest.setTransactionDataType(ContentType.APPLICATION_XML.getMimeType());
-        Properties properties1 = new Properties();
-        properties1.setName(MERGE_PDF_PARAM);
-        properties1.setValue("true");
-        documentRequest.addPropertiesItem(properties1);
-        String encodedData = Base64.getEncoder().encodeToString(request.getBytes());
-        logger.debug("In GenerateAccDocumentRequestProcessor::encodedData : ", encodedData);
-        documentRequest.setTransactionData(encodedData);
-        exchange.getIn().setBody(documentRequest, DocumentRequest.class);
-    }
-
-    private String resolveTemplateSelector(Exchange exchange, SuiteApplication application, String request, GwLogger logger) {
-        String docIdentifier = exchange.getIn().getHeader(DOC_IDENTIFIER_HEADER, String.class);
-        Boolean isSplProp = exchange.getProperty(CommonConstants.IS_SPL_ACC_PROPOSAL, Boolean.class);
-        boolean isSpl = (isSplProp != null) ? isSplProp : isSignaturePropertyXml(request);
-
-        if (logger != null) {
-            logger.info("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector (ENTRY): DocumentIdentifier: "
-                    + docIdentifier + ", IsSplProperty: " + isSplProp + ", IsSignatureProperty: " + isSpl, LOG_ACTION);
-        }
-
-        if (SuiteApplication.POLICY_CENTER.equals(application) && isSpl) {
-            String appCode = application.getCode().toLowerCase();
-            String splPropKey = String.format(SPL_TEMPLATE_SELECTOR, appCode);
-            Optional<String> splSelector = exchange.getContext().getPropertiesComponent().resolveProperty(splPropKey);
-
-            if (splSelector.isPresent() && StringUtils.isNotBlank(splSelector.get())) {
-                if (logger != null) {
-                    logger.info("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector (SPL_MATCHED): DocumentIdentifier: "
-                            + docIdentifier + ", PropertyKey: " + splPropKey
-                            + ", TemplateSelectorId: " + splSelector.get(), LOG_ACTION);
-                }
-                return splSelector.get();
-            } else if (logger != null) {
-                logger.error("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector (SPL_FALLBACK): DocumentIdentifier: "
-                        + docIdentifier + ", PropertyKey: " + splPropKey
-                        + " not found or blank in Helios/route.properties. Falling back to default selector.",
-                        "SPL_SELECTOR_NOT_FOUND", null);
-            }
-        }
-
-        String defaultSelector = (String) this.properties.getTemplateSelector(application).orElseThrow();
-        if (logger != null) {
-            logger.info("In GenerateAccDocumentRequestProcessor.resolveTemplateSelector [DEFAULT]: DocumentIdentifier: "
-                    + docIdentifier + ", TemplateSelectorId: " + defaultSelector, LOG_ACTION);
-        }
-        return defaultSelector;
-    }
-
-    private boolean isSignaturePropertyXml(String xml) {
-        if (StringUtils.isBlank(xml)) {
-            return false;
-        }
-        String innerContent = StringUtils.substringBetween(xml, SPL_XML_OPEN_TAG, SPL_XML_CLOSE_TAG);
-        return StringUtils.isNotBlank(innerContent);
-    }
-}
+Cleanup:
+    Application.Calculation = xlCalculationAutomatic
+    Application.ScreenUpdating = True
+End Sub
