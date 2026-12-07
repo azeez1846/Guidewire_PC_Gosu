@@ -1,385 +1,101 @@
-Sub CompareOldPolicies()
-    Dim ws As Worksheet
-    Dim compWs As Worksheet
-    Dim sumWs As Worksheet
-    Dim lastRow As Long, lastCol As Long
-    Dim r As Long, c As Long, compRow As Long, sumRow As Long
-    Dim polCol As Long, effCol As Long, evtCol As Long, nrCol As Long, acctCol As Long
-    Dim hdr As String
-    Dim rawPol As String, basePol As String, polUpper As String, baseUpper As String
-    Dim effKey As String, evtVal As String, catText As String
-    Dim isOld As Boolean, cleanExists As Boolean
-    
-    Dim dictOldPols As Object
-    Dim dictCleanPols As Object
-    Dim dictOldTerms As Object
-    Dim dictCleanTerms As Object
-    Dim dictSameTerm As Object
-    
-    Dim dictBestOldRow As Object
-    Dim dictBestCleanRow As Object
-    Dim dictOldRowCnt As Object
-    Dim dictCleanRowCnt As Object
-    Dim dictOldEvents As Object
-    Dim dictCleanEvents As Object
-    Dim dictOldEffs As Object
-    Dim dictCleanEffs As Object
-    
-    Dim dataPol As Variant, dataEff As Variant, dataEvt As Variant
-    Dim resAJ() As Variant, resAK() As Variant, resAL() As Variant
-    
+Sub SideBySideOldPolicies()
+    Dim ws As Worksheet, outWs As Worksheet
+    Dim lastRow As Long, r As Long, outRow As Long
+    Dim rawPol As String, basePol As String, baseUpper As String, polUpper As String
+    Dim dictOld As Object, dictClean As Object
+    Dim dictAcct As Object, dictOldEvt As Object, dictCleanEvt As Object
+    Dim dictOldEff As Object, dictCleanEff As Object
+    Dim dataPol As Variant, dataAcct As Variant, dataEvt As Variant, dataEff As Variant
     Dim k As Variant, bKey As String
-    Dim oldR As Long, clnR As Long
-    Dim cntTotalOldRows As Long, cntUniqueOld As Long, cntUniqueCleanMatched As Long
-    Dim cntCat1 As Long, cntCat2 As Long, cntCat3 As Long
     
     Application.ScreenUpdating = False
-    Application.Calculation = xlCalculationManual
-    
     Set ws = ActiveSheet
-    
-    ' 1. Clear any existing filter so all rows are scanned
     If ws.FilterMode Then ws.ShowAllData
     
-    ' 2. Auto-detect key columns by header name (with safe fallbacks)
-    polCol = 9   ' Column I (policynumber)
-    effCol = 7   ' Column G (effectivedate)
-    evtCol = 1   ' Column A (eventid)
-    nrCol = 5    ' Column E (newrenewal)
-    acctCol = 10 ' Column J (accountholder)
+    lastRow = ws.Cells(ws.Rows.Count, 9).End(xlUp).Row ' Column I = policynumber
+    dataPol = ws.Range("I1:I" & lastRow).Value
+    dataAcct = ws.Range("J1:J" & lastRow).Value        ' Column J = accountholder
+    dataEvt = ws.Range("A1:A" & lastRow).Value         ' Column A = eventid
+    dataEff = ws.Range("G1:G" & lastRow).Value         ' Column G = effectivedate
     
-    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
-    For c = 1 To lastCol
-        hdr = LCase(Trim(SafeText(ws.Cells(1, c).Value)))
-        If hdr = "policynumber" Then polCol = c
-        If hdr = "effectivedate" Then effCol = c
-        If hdr = "eventid" Then evtCol = c
-        If hdr = "newrenewal" Then nrCol = c
-        If hdr = "accountholder" Then acctCol = c
-    Next c
+    Set dictOld = CreateObject("Scripting.Dictionary")
+    Set dictClean = CreateObject("Scripting.Dictionary")
+    Set dictAcct = CreateObject("Scripting.Dictionary")
+    Set dictOldEvt = CreateObject("Scripting.Dictionary")
+    Set dictCleanEvt = CreateObject("Scripting.Dictionary")
+    Set dictOldEff = CreateObject("Scripting.Dictionary")
+    Set dictCleanEff = CreateObject("Scripting.Dictionary")
     
-    lastRow = ws.Cells(ws.Rows.Count, polCol).End(xlUp).Row
-    If lastRow < 2 Then
-        MsgBox "No data rows found on this sheet!", vbExclamation
-        GoTo Cleanup
-    End If
-    
-    ' 3. Load columns into memory for fast scanning
-    dataPol = ws.Range(ws.Cells(1, polCol), ws.Cells(lastRow, polCol)).Value
-    dataEff = ws.Range(ws.Cells(1, effCol), ws.Cells(lastRow, effCol)).Value
-    dataEvt = ws.Range(ws.Cells(1, evtCol), ws.Cells(lastRow, evtCol)).Value
-    
-    Set dictOldPols = CreateObject("Scripting.Dictionary")
-    Set dictCleanPols = CreateObject("Scripting.Dictionary")
-    Set dictOldTerms = CreateObject("Scripting.Dictionary")
-    Set dictCleanTerms = CreateObject("Scripting.Dictionary")
-    Set dictSameTerm = CreateObject("Scripting.Dictionary")
-    
-    Set dictBestOldRow = CreateObject("Scripting.Dictionary")
-    Set dictBestCleanRow = CreateObject("Scripting.Dictionary")
-    Set dictOldRowCnt = CreateObject("Scripting.Dictionary")
-    Set dictCleanRowCnt = CreateObject("Scripting.Dictionary")
-    Set dictOldEvents = CreateObject("Scripting.Dictionary")
-    Set dictCleanEvents = CreateObject("Scripting.Dictionary")
-    Set dictOldEffs = CreateObject("Scripting.Dictionary")
-    Set dictCleanEffs = CreateObject("Scripting.Dictionary")
-    
-    ' 4. Pass 1: Collect unique _Old & Clean policies, count rows, and pick 1 best row per policy
     For r = 2 To lastRow
-        rawPol = Trim(SafeText(dataPol(r, 1)))
+        rawPol = Trim(CStr(dataPol(r, 1)))
         If rawPol <> "" Then
             polUpper = UCase(rawPol)
-            effKey = FormatEffDate(dataEff(r, 1))
-            evtVal = Trim(SafeText(dataEvt(r, 1)))
-            
             If Right(polUpper, 4) = "_OLD" Then
-                cntTotalOldRows = cntTotalOldRows + 1
                 basePol = Trim(Left(rawPol, Len(rawPol) - 4))
                 baseUpper = UCase(basePol)
-                
-                dictOldPols(baseUpper) = basePol
-                If effKey <> "" Then
-                    dictOldTerms(baseUpper & "|" & effKey) = True
-                    dictOldEffs(baseUpper) = AddUniqueText(CStr(dictOldEffs(baseUpper)), effKey)
-                End If
-                dictOldRowCnt(baseUpper) = CLng(dictOldRowCnt(baseUpper)) + 1
-                dictOldEvents(baseUpper) = AddUniqueText(CStr(dictOldEvents(baseUpper)), evtVal)
-                
-                ' Pick 1 row per policy (prefer Bound row if multiple rows exist)
-                If Not dictBestOldRow.Exists(baseUpper) Then
-                    dictBestOldRow(baseUpper) = r
-                Else
-                    If InStr(1, SafeText(dataEvt(dictBestOldRow(baseUpper), 1)), "bound", vbTextCompare) = 0 _
-                       And InStr(1, evtVal, "bound", vbTextCompare) > 0 Then
-                        dictBestOldRow(baseUpper) = r
-                    End If
+                If Not dictOld.Exists(baseUpper) Then
+                    dictOld(baseUpper) = rawPol
+                    dictAcct(baseUpper) = CStr(dataAcct(r, 1))
+                    dictOldEvt(baseUpper) = CStr(dataEvt(r, 1))
+                    dictOldEff(baseUpper) = Left(Trim(CStr(dataEff(r, 1))), 10)
                 End If
             Else
-                baseUpper = polUpper
-                dictCleanPols(baseUpper) = rawPol
-                If effKey <> "" Then
-                    dictCleanTerms(baseUpper & "|" & effKey) = True
-                    dictCleanEffs(baseUpper) = AddUniqueText(CStr(dictCleanEffs(baseUpper)), effKey)
-                End If
-                dictCleanRowCnt(baseUpper) = CLng(dictCleanRowCnt(baseUpper)) + 1
-                dictCleanEvents(baseUpper) = AddUniqueText(CStr(dictCleanEvents(baseUpper)), evtVal)
-                
-                ' Pick 1 row per clean policy (prefer Bound row if multiple rows exist)
-                If Not dictBestCleanRow.Exists(baseUpper) Then
-                    dictBestCleanRow(baseUpper) = r
-                Else
-                    If InStr(1, SafeText(dataEvt(dictBestCleanRow(baseUpper), 1)), "bound", vbTextCompare) = 0 _
-                       And InStr(1, evtVal, "bound", vbTextCompare) > 0 Then
-                        dictBestCleanRow(baseUpper) = r
-                    End If
+                If Not dictClean.Exists(polUpper) Then
+                    dictClean(polUpper) = rawPol
+                    dictCleanEvt(polUpper) = CStr(dataEvt(r, 1))
+                    dictCleanEff(polUpper) = Left(Trim(CStr(dataEff(r, 1))), 10)
                 End If
             End If
         End If
     Next r
     
-    ' Identify which base policies have at least one matching Effective Date between _Old and Clean
-    For Each k In dictOldTerms.Keys
-        If dictCleanTerms.Exists(k) Then
-            bKey = Split(CStr(k), "|")(0)
-            dictSameTerm(bKey) = True
-        End If
-    Next k
-    
-    ' 5. Pass 2: Populate helper columns AJ, AK, AL on Sheet0
-    ReDim resAJ(1 To lastRow, 1 To 1)
-    ReDim resAK(1 To lastRow, 1 To 1)
-    ReDim resAL(1 To lastRow, 1 To 1)
-    
-    resAJ(1, 1) = "Base_Policy"
-    resAK(1, 1) = "Show_In_Report"
-    resAL(1, 1) = "Comparison_Category"
-    
-    For r = 2 To lastRow
-        rawPol = Trim(SafeText(dataPol(r, 1)))
-        If rawPol = "" Then
-            resAJ(r, 1) = ""
-            resAK(r, 1) = "NO"
-            resAL(r, 1) = ""
-        Else
-            polUpper = UCase(rawPol)
-            isOld = (Right(polUpper, 4) = "_OLD")
-            If isOld Then
-                basePol = Trim(Left(rawPol, Len(rawPol) - 4))
-            Else
-                basePol = rawPol
-            End If
-            baseUpper = UCase(basePol)
-            resAJ(r, 1) = basePol
-            
-            If dictOldPols.Exists(baseUpper) Then
-                If dictSameTerm.Exists(baseUpper) Then
-                    catText = "1. Clean Exists - Same Eff Date (True Duplicate)"
-                ElseIf dictCleanPols.Exists(baseUpper) Then
-                    catText = "2. Clean Exists - Different Eff Date"
-                Else
-                    catText = "3. Only _Old Exists (No Clean Equivalent)"
-                End If
-                resAL(r, 1) = catText
-                
-                If isOld Then
-                    If r = dictBestOldRow(baseUpper) Then
-                        resAK(r, 1) = "YES (Picked)"
-                    Else
-                        resAK(r, 1) = "YES (Extra Row)"
-                    End If
-                Else
-                    If r = dictBestCleanRow(baseUpper) Then
-                        resAK(r, 1) = "YES (Picked)"
-                    Else
-                        resAK(r, 1) = "YES (Extra Row)"
-                    End If
-                End If
-            Else
-                resAK(r, 1) = "NO"
-                resAL(r, 1) = ""
-            End If
-        End If
-    Next r
-    
-    ws.Range("AJ1:AJ" & lastRow).Value = resAJ
-    ws.Range("AK1:AK" & lastRow).Value = resAK
-    ws.Range("AL1:AL" & lastRow).Value = resAL
-    
-    ' 6. Create deduplicated detail tab: "Old_Comparison" (only 1 row per unique policy number)
     Application.DisplayAlerts = False
     On Error Resume Next
-    Worksheets("Old_Comparison").Delete
-    Worksheets("Old_Summary").Delete
+    Worksheets("Side_By_Side").Delete
     On Error GoTo 0
     Application.DisplayAlerts = True
     
-    Set compWs = Worksheets.Add(After:=ws)
-    compWs.Name = "Old_Comparison"
-    ws.Range("A1:AL1").Copy Destination:=compWs.Range("A1")
+    Set outWs = Worksheets.Add(After:=ws)
+    outWs.Name = "Side_By_Side"
+    outWs.Range("A1:G1").Value = Array("Old_Policy_Number", "Clean_Policy_Number", "Account_Holder", "Old_EventID", "Clean_EventID", "Old_EffDate", "Clean_EffDate")
     
-    compRow = 2
-    For r = 2 To lastRow
-        If resAK(r, 1) = "YES (Picked)" Then
-            ws.Range("A" & r & ":AL" & r).Copy Destination:=compWs.Range("A" & compRow)
-            compRow = compRow + 1
-        End If
-    Next r
-    
-    If compRow > 2 Then
-        With compWs.Sort
-            .SortFields.Clear
-            .SortFields.Add Key:=compWs.Range("AL2:AL" & (compRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SortFields.Add Key:=compWs.Range("AJ2:AJ" & (compRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SortFields.Add Key:=compWs.Range(compWs.Cells(2, polCol), compWs.Cells(compRow - 1, polCol)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SetRange compWs.Range("A1:AL" & (compRow - 1))
-            .Header = xlYes
-            .Apply
-        End With
-        compWs.Range("A1:AL1").AutoFilter
-        compWs.Columns("AJ:AL").AutoFit
-    End If
-    
-    ' 7. Create Executive Side-by-Side Summary tab: "Old_Summary"
-    Set sumWs = Worksheets.Add(After:=ws)
-    sumWs.Name = "Old_Summary"
-    
-    sumWs.Range("A10:N10").Value = Array( _
-        "Base_Policy", "Account_Holder", _
-        "Old_Policy_Number", "Old_EventID(s)", "Old_NewRenewal", "Old_EffDate(s)", "Old_Row_Count", _
-        "Clean_Equivalent_Present?", _
-        "Clean_Policy_Number", "Clean_EventID(s)", "Clean_NewRenewal", "Clean_EffDate(s)", "Clean_Row_Count", _
-        "Comparison_Category")
-    
-    sumRow = 11
-    cntUniqueOld = dictOldPols.Count
-    
-    For Each k In dictOldPols.Keys
+    outRow = 2
+    For Each k In dictOld.Keys
         bKey = CStr(k)
-        oldR = dictBestOldRow(bKey)
-        cleanExists = dictCleanPols.Exists(bKey)
-        
-        If dictSameTerm.Exists(bKey) Then
-            catText = "1. Clean Exists - Same Eff Date (True Duplicate)"
-            cntCat1 = cntCat1 + 1
-        ElseIf cleanExists Then
-            catText = "2. Clean Exists - Different Eff Date"
-            cntCat2 = cntCat2 + 1
+        outWs.Cells(outRow, 1).Value = dictOld(bKey)
+        If dictClean.Exists(bKey) Then
+            outWs.Cells(outRow, 2).Value = dictClean(bKey)
+            outWs.Cells(outRow, 5).Value = dictCleanEvt(bKey)
+            outWs.Cells(outRow, 7).Value = dictCleanEff(bKey)
         Else
-            catText = "3. Only _Old Exists (No Clean Equivalent)"
-            cntCat3 = cntCat3 + 1
+            outWs.Cells(outRow, 2).Value = "" ' Blank when not present
         End If
-        
-        sumWs.Cells(sumRow, 1).Value = dictOldPols(bKey)
-        sumWs.Cells(sumRow, 2).Value = SafeText(ws.Cells(oldR, acctCol).Value)
-        sumWs.Cells(sumRow, 3).Value = SafeText(ws.Cells(oldR, polCol).Value)
-        sumWs.Cells(sumRow, 4).Value = dictOldEvents(bKey)
-        sumWs.Cells(sumRow, 5).Value = SafeText(ws.Cells(oldR, nrCol).Value)
-        sumWs.Cells(sumRow, 6).Value = dictOldEffs(bKey)
-        sumWs.Cells(sumRow, 7).Value = dictOldRowCnt(bKey)
-        
-        If cleanExists Then
-            cntUniqueCleanMatched = cntUniqueCleanMatched + 1
-            clnR = dictBestCleanRow(bKey)
-            sumWs.Cells(sumRow, 8).Value = "YES"
-            sumWs.Cells(sumRow, 9).Value = SafeText(ws.Cells(clnR, polCol).Value)
-            sumWs.Cells(sumRow, 10).Value = dictCleanEvents(bKey)
-            sumWs.Cells(sumRow, 11).Value = SafeText(ws.Cells(clnR, nrCol).Value)
-            sumWs.Cells(sumRow, 12).Value = dictCleanEffs(bKey)
-            sumWs.Cells(sumRow, 13).Value = dictCleanRowCnt(bKey)
-        Else
-            sumWs.Cells(sumRow, 8).Value = "NO"
-            sumWs.Cells(sumRow, 9).Value = "-"
-            sumWs.Cells(sumRow, 10).Value = "-"
-            sumWs.Cells(sumRow, 11).Value = "-"
-            sumWs.Cells(sumRow, 12).Value = "-"
-            sumWs.Cells(sumRow, 13).Value = 0
-        End If
-        
-        sumWs.Cells(sumRow, 14).Value = catText
-        sumRow = sumRow + 1
+        outWs.Cells(outRow, 3).Value = dictAcct(bKey)
+        outWs.Cells(outRow, 4).Value = dictOldEvt(bKey)
+        outWs.Cells(outRow, 6).Value = dictOldEff(bKey)
+        outRow = outRow + 1
     Next k
     
-    ' Sort Old_Summary by Comparison_Category then Base_Policy
-    If sumRow > 11 Then
-        With sumWs.Sort
+    ' Sort so matched pairs appear first, blanks at the bottom
+    If outRow > 2 Then
+        With outWs.Sort
             .SortFields.Clear
-            .SortFields.Add Key:=sumWs.Range("N11:N" & (sumRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SortFields.Add Key:=sumWs.Range("A11:A" & (sumRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
-            .SetRange sumWs.Range("A10:N" & (sumRow - 1))
+            .SortFields.Add Key:=outWs.Range("B2:B" & (outRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+            .SortFields.Add Key:=outWs.Range("A2:A" & (outRow - 1)), SortOn:=xlSortOnValues, Order:=xlAscending, DataOption:=xlSortNormal
+            .SetRange outWs.Range("A1:G" & (outRow - 1))
             .Header = xlYes
             .Apply
         End With
     End If
     
-    ' Populate Executive KPI Summary Box at top of Old_Summary (Rows 1-8)
-    sumWs.Range("A1").Value = "Salesflow MM - _Old Policy Number Impact Summary"
-    sumWs.Range("A1").Font.Bold = True
-    sumWs.Range("A1").Font.Size = 13
-    
-    sumWs.Range("A2:B2").Value = Array("Metric", "Count")
-    sumWs.Range("A3:B3").Value = Array("Total Rows in Salesflow Report", lastRow - 1)
-    sumWs.Range("A4:B4").Value = Array("Total Rows with _Old Suffix (raw)", cntTotalOldRows)
-    sumWs.Range("A5:B5").Value = Array("Unique _Old Policy Numbers (1 per policy)", cntUniqueOld)
-    sumWs.Range("A6:B6").Value = Array("   1. Clean Equivalent Exists - Same Eff Date (True Duplicate)", cntCat1)
-    sumWs.Range("A7:B7").Value = Array("   2. Clean Equivalent Exists - Different Eff Date", cntCat2)
-    sumWs.Range("A8:B8").Value = Array("   3. Only _Old Exists (No Clean Equivalent)", cntCat3)
-    
-    ' Clean formatting for Old_Summary
-    With sumWs.Range("A2:B2")
+    With outWs.Range("A1:G1")
         .Font.Bold = True
         .Interior.Color = RGB(217, 225, 242)
     End With
-    With sumWs.Range("A10:N10")
-        .Font.Bold = True
-        .Interior.Color = RGB(217, 225, 242)
-    End With
-    sumWs.Range("A5:B5").Font.Bold = True
-    sumWs.Range("A10:N10").AutoFilter
-    sumWs.Columns("A:N").AutoFit
-    sumWs.Activate
-    
-    MsgBox "Done! Created 'Old_Summary' (side-by-side summary) and 'Old_Comparison' (1 row per policy)." & vbCrLf & vbCrLf & _
-           "Total _Old Rows in Sheet0: " & cntTotalOldRows & vbCrLf & _
-           "Unique _Old Policy Numbers: " & cntUniqueOld & vbCrLf & _
-           "Unique Matching Clean Policies: " & cntUniqueCleanMatched & vbCrLf & _
-           "Total Deduplicated Rows in 'Old_Comparison': " & (cntUniqueOld + cntUniqueCleanMatched) & vbCrLf & vbCrLf & _
-           "Breakdown of the " & cntUniqueOld & " Unique _Old Policies:" & vbCrLf & _
-           "  1. Clean Exists - Same Eff Date (True Duplicate): " & cntCat1 & vbCrLf & _
-           "  2. Clean Exists - Different Eff Date: " & cntCat2 & vbCrLf & _
-           "  3. Only _Old Exists (No Clean Equivalent): " & cntCat3, _
-           vbInformation, "_Old Policy Analysis Complete"
-
-Cleanup:
-    Application.Calculation = xlCalculationAutomatic
+    outWs.Range("A1:G1").AutoFilter
+    outWs.Columns("A:G").AutoFit
+    outWs.Activate
     Application.ScreenUpdating = True
+    
+    MsgBox "Done! Check the 'Side_By_Side' tab (Column A = _Old, Column B = Clean or Blank).", vbInformation
 End Sub
-
-Private Function SafeText(ByVal v As Variant) As String
-    If IsError(v) Or IsEmpty(v) Then
-        SafeText = ""
-    Else
-        SafeText = CStr(v)
-    End If
-End Function
-
-Private Function FormatEffDate(ByVal v As Variant) As String
-    If IsError(v) Or IsEmpty(v) Then
-        FormatEffDate = ""
-    ElseIf VarType(v) = vbDate Then
-        FormatEffDate = Format(v, "yyyy-mm-dd")
-    Else
-        FormatEffDate = Left(Trim(CStr(v)), 10)
-    End If
-End Function
-
-Private Function AddUniqueText(ByVal existing As String, ByVal newVal As String) As String
-    If newVal = "" Then
-        AddUniqueText = existing
-    ElseIf existing = "" Then
-        AddUniqueText = newVal
-    ElseIf InStr(1, ", " & existing & ", ", ", " & newVal & ", ", vbTextCompare) > 0 Then
-        AddUniqueText = existing
-    Else
-        AddUniqueText = existing & ", " & newVal
-    End If
-End Function
