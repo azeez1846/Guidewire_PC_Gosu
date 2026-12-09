@@ -1,25 +1,27 @@
 {
-  "applicationId": 11028379001,
-  "name": "gw.connect.smartcomm.pc.spl.template.selector.id",
-  "value": "691494790",
-  "comment": "Signature Property SmartCOMM template selector ID for axaxldevws",
-  "isTenantSpecific": true,
-  "applyTo": {
-    "layerType": "deployment",
-    "deployment": "axaxldevws",
-    "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:axaxldevws:/deployment/andromeda"
+  "data": {
+    "applicationId": 11028379001,
+    "name": "gw.connect.smartcomm.pc.spl.template.selector.id",
+    "value": "691494790",
+    "isTenantSpecific": true,
+    "comment": "Signature Property SmartCOMM template selector ID for axaxldevws",
+    "applyTo": {
+      "layerType": "deployment",
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:axaxldevws:/deployment/andromeda"
+    }
   }
 }
 
 {
-  "applicationId": 11028379001,
-  "name": "gw.connect.smartcomm.propertycustomerprovider",
-  "value": "com.guidewire.connect.ootb.provider.CustomProperties",
-  "comment": "Enable CustomProperties provider for Signature Property routing in axaxldevws",
-  "isTenantSpecific": true,
-  "applyTo": {
-    "layerType": "deployment",
-    "deployment": "axaxldevws",
-    "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:axaxldevws:/deployment/andromeda"
+  "data": {
+    "applicationId": 11028379001,
+    "name": "gw.connect.smartcomm.propertycustomerprovider",
+    "value": "com.guidewire.connect.ootb.provider.CustomProperties",
+    "isTenantSpecific": true,
+    "comment": "Enable CustomProperties provider for Signature Property routing in axaxldevws",
+    "applyTo": {
+      "layerType": "deployment",
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:axaxldevws:/deployment/andromeda"
+    }
   }
 }
