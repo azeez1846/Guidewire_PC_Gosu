@@ -1,41 +1,25 @@
-SELECT DISTINCT
-  producercode.code AS producercode,
-  producercode.description AS description,
-  coalesce(org.name, org.namedenorm) AS organizationname,
-  producercode.winsbrokercode_ext AS winsbrokercode_ext,
-  producercode.xlnameid_ext AS xlnameid_ext,
-  primarybrokercontact.emailaddress1 AS primary_contact_email,
-  coalesce(produceraddress.addressline1, orgaddress.addressline1) AS address_1,
-  coalesce(produceraddress.addressline2, orgaddress.addressline2) AS address_2,
-  coalesce(produceraddress.addressline3, orgaddress.addressline3) AS address_3,
-  coalesce(produceraddress.city, orgaddress.city) AS city,
-  coalesce(producerstate.typecode, orgaddrstate.typecode) AS state,
-  coalesce(produceraddress.postalcode, orgaddress.postalcode) AS zip
-FROM
-  pc10_replication.pc_producercode producercode
-  LEFT JOIN pc10_replication.pc_organization org
-    ON org.id = producercode.organizationid
-    AND org.retired = 0
-  LEFT JOIN pc10_replication.pc_address produceraddress
-    ON produceraddress.id = producercode.addressid
-  LEFT JOIN pc10_replication.pctl_state producerstate
-    ON producerstate.id = produceraddress.state
-  LEFT JOIN pc10_replication.pc_contact orgcontact
-    ON orgcontact.id = org.contactid
-  LEFT JOIN pc10_replication.pc_address orgaddress
-    ON orgaddress.id = orgcontact.primaryaddressid
-  LEFT JOIN pc10_replication.pctl_state orgaddrstate
-    ON orgaddrstate.id = orgaddress.state
-  LEFT JOIN pc10_replication.pctl_brokercontactrole_ext bcr
-    ON bcr.typecode = 'PrimaryContact'
-  LEFT JOIN pc10_replication.pcx_brokercontact_ext bc
-    ON bc.producercode = producercode.id
-    AND bc.role = bcr.id
-    AND bc.active = true
-    AND bc.retired = 0
-  LEFT JOIN pc10_replication.pc_contact primarybrokercontact
-    ON primarybrokercontact.id = bc.contact
-    AND primarybrokercontact.retired = 0
-WHERE
-  producercode.retired = 0
-ORDER BY producercode ASC
+{
+  "applicationId": 11028379001,
+  "name": "gw.connect.smartcomm.pc.spl.template.selector.id",
+  "value": "691494790",
+  "comment": "Signature Property SmartCOMM template selector ID for axaxldevws",
+  "isTenantSpecific": true,
+  "applyTo": {
+    "layerType": "deployment",
+    "deployment": "axaxldevws",
+    "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:axaxldevws:/deployment/andromeda"
+  }
+}
+
+{
+  "applicationId": 11028379001,
+  "name": "gw.connect.smartcomm.propertycustomerprovider",
+  "value": "com.guidewire.connect.ootb.provider.CustomProperties",
+  "comment": "Enable CustomProperties provider for Signature Property routing in axaxldevws",
+  "isTenantSpecific": true,
+  "applyTo": {
+    "layerType": "deployment",
+    "deployment": "axaxldevws",
+    "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:axaxldevws:/deployment/andromeda"
+  }
+}
