@@ -4,13 +4,14 @@
     "name": "gw.connect.smartcomm.pc.wholesale.template.selector.id",
     "value": "691507262",
     "isTenantSpecific": true,
-    "comment": "Wholesale 4 LOBs SmartCOMM template selector ID for qar2",
+    "comment": "Wholesale 4 LOBs SmartCOMM template selector ID for sit",
     "applyTo": {
       "layerType": "deployment",
-      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:qar2:/deployment/andromeda"
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:sit:/deployment/andromeda"
     }
   }
 }
+
 
 {
   "data": {
@@ -18,10 +19,10 @@
     "name": "gw.connect.smartcomm.pc.acc.template.selector.id",
     "value": "691507265",
     "isTenantSpecific": true,
-    "comment": "Account Proposal QP_BP SmartCOMM template selector ID for qar2",
+    "comment": "Account Proposal QP_BP SmartCOMM template selector ID for sit",
     "applyTo": {
       "layerType": "deployment",
-      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:qar2:/deployment/andromeda"
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:sit:/deployment/andromeda"
     }
   }
 }
@@ -33,10 +34,10 @@
     "name": "gw.connect.smartcomm.propertycustomerprovider",
     "value": "com.guidewire.connect.ootb.provider.CustomProperties",
     "isTenantSpecific": true,
-    "comment": "Enable CustomProperties provider for LOB-based SmartCOMM routing in qar2",
+    "comment": "Enable CustomProperties provider for LOB-based SmartCOMM routing in sit",
     "applyTo": {
       "layerType": "deployment",
-      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:qar2:/deployment/andromeda"
+      "deploymentId": "grn:v1:igsmartcommdps:axaxl:axaxl:centaurus:beta1:dev:sit:/deployment/andromeda"
     }
   }
 }
